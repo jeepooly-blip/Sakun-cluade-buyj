@@ -1,0 +1,140 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ────────────────────────────────────────────────────────────────
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidString(field, maxLen) {
+      return field is string && field.size() <= maxLen;
+    }
+
+
+    // ── Chat Sessions ──────────────────────────────────────────────────────────
+    // Each session document is at chatSessions/{sessionId}
+    // where sessionId == the owner's Firebase UID (one session per user).
+    // This makes ownership trivial to verify without a DB lookup.
+
+    match /chatSessions/{sessionId} {
+
+      // Read / write only if authenticated and sessionId equals your own UID.
+      // This replaces the broken `allow list: if existing().userId == ...` rule.
+      allow get: if isOwner(sessionId);
+      allow create: if isOwner(sessionId)
+                    && request.resource.data.userId == request.auth.uid
+                    && isValidString(request.resource.data.title, 200);
+      allow update: if isOwner(sessionId);
+      allow delete: if isOwner(sessionId);
+
+      // Listing sessions: a user can only list their own single session.
+      // Since sessionId == uid, a client query filtered by the user's own uid
+      // is the only way to retrieve it.
+      allow list: if isSignedIn() && sessionId == request.auth.uid;
+
+      // ── Messages subcollection ──────────────────────────────────────────────
+      match /messages/{messageId} {
+
+        // Parent session must belong to the requesting user
+        allow read: if isOwner(sessionId);
+        allow list:  if isOwner(sessionId);
+
+        allow create: if isOwner(sessionId)
+                      && isValidString(request.resource.data.content, 10000)
+                      && request.resource.data.role in ['user', 'assistant']
+                      && request.resource.data.createdAt == request.time;
+
+        // Allow server-side merges (e.g. updating streamed assistant content)
+        allow update: if isOwner(sessionId)
+                      && isValidString(request.resource.data.content, 10000);
+
+        allow delete: if isOwner(sessionId);
+      }
+    }
+
+
+    // ── Mood Entries ───────────────────────────────────────────────────────────
+
+    match /moodEntries/{entryId} {
+      allow read, list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.moodValue is int
+                    && request.resource.data.moodValue >= 1
+                    && request.resource.data.moodValue <= 5
+                    && request.resource.data.createdAt == request.time
+                    && (!('note' in request.resource.data)
+                        || isValidString(request.resource.data.note, 500));
+
+      allow update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+
+    // ── DASS-21 Results ────────────────────────────────────────────────────────
+    // New collection — persists each completed assessment.
+
+    match /dassResults/{resultId} {
+      allow read, list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.d is int
+                    && request.resource.data.d >= 0
+                    && request.resource.data.d <= 42
+                    && request.resource.data.a is int
+                    && request.resource.data.a >= 0
+                    && request.resource.data.a <= 42
+                    && request.resource.data.s is int
+                    && request.resource.data.s >= 0
+                    && request.resource.data.s <= 42
+                    && request.resource.data.timestamp == request.time;
+
+      // Results are immutable once written
+      allow update, delete: if false;
+    }
+
+
+    // ── User Preferences ──────────────────────────────────────────────────────
+
+    match /userPreferences/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+
+    // ── Wellness Progress ──────────────────────────────────────────────────────
+
+    match /wellnessProgress/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId)
+                   && request.resource.data.keys().hasOnly([
+                        'completedExercises', 'streakDays', 'lastCompletedDate', 'updatedAt'
+                      ]);
+    }
+
+
+    // ── Feedback ───────────────────────────────────────────────────────────────
+
+    match /feedback/{feedbackId} {
+      allow create: if isSignedIn()
+                    && request.resource.data.userId == request.auth.uid
+                    && isValidString(request.resource.data.message, 2000)
+                    && request.resource.data.createdAt == request.time;
+      // Only readable by service account (admin SDK) — deny client reads
+      allow read, update, delete: if false;
+    }
+
+
+    // ── Deny everything else ───────────────────────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

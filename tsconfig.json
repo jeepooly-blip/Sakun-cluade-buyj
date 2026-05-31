@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "module": "ESNext",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+
+    /* ── Strict type checking ─────────────────────────────────────────── */
+    "strict": true,               // enables all strict flags below:
+    "noImplicitAny": true,        //   no implicit `any`
+    "strictNullChecks": true,     //   null/undefined checks
+    "strictFunctionTypes": true,  //   function parameter variance
+    "strictPropertyInitialization": true,
+    "noImplicitReturns": true,    // every code path must return
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true, // arr[i] is T | undefined
+    "forceConsistentCasingInFileNames": true,
+
+    /* ── Module resolution ─────────────────────────────────────────────── */
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["./*"]
+    },
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "include": ["src", "server.ts"],
+  "exclude": ["node_modules", "dist"]
+}
